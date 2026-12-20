@@ -130,9 +130,11 @@
 	const canvasWidth = canvas.offsetWidth;
 	const canvasHeight = canvas.offsetHeight;
 	canvas.style.width = canvasWidth + 'px';
-	canvas.width = canvasWidth * (devicePixelRatio || 1);
-	canvas.height = canvasHeight * (devicePixelRatio || 1);
-	if (devicePixelRatio) c.scale(devicePixelRatio, devicePixelRatio);
+	// Respect the generators' canvas limit in backing pixels, too.
+	const scale = Math.min(devicePixelRatio || 1, 32767 / Math.max(canvasWidth, canvasHeight));
+	canvas.width = canvasWidth * scale;
+	canvas.height = canvasHeight * scale;
+	c.scale(scale, scale);
 	c.font = document.body.style.font;
 
 	const palette = [
