@@ -1,0 +1,4 @@
+# Settings file for JfrTests.sanitize
++PrintCommandLineFlags
+MaxInlineLevel=12
+OnError="echo alice %p"

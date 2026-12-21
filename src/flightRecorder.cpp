@@ -24,6 +24,7 @@
 #include "processSampler.h"
 #include "profiler.h"
 #include "rateLimit.h"
+#include "sanitizer.h"
 #include "spinLock.h"
 #include "symbols.h"
 #include "threadFilter.h"
@@ -236,10 +237,6 @@ class RecordingBuffer : public Buffer {
 
 class Recording {
   private:
-    static char* _agent_properties;
-    static char* _jvm_args;
-    static char* _jvm_flags;
-    static char* _java_command;
     static u64 _base_id;
 
     RecordingBuffer _buf[CONCURRENCY_LEVEL];
@@ -264,6 +261,7 @@ class Recording {
     int _recorded_lib_count;
 
     bool _in_memory;
+    bool _sanitize;
     bool _cpu_monitor_enabled;
     bool _heap_monitor_enabled;
     u32 _last_gc_id;
@@ -288,6 +286,7 @@ class Recording {
         _bytes_written = 0;
         _memfd = -1;
         _in_memory = false;
+        _sanitize = args._sanitize;
 
         _chunk_size = args._chunk_size <= 0 ? MAX_JLONG : (args._chunk_size < 262144 ? 262144 : args._chunk_size);
         _chunk_time = args._chunk_time <= 0 ? MAX_JLONG : (args._chunk_time < 5 ? 5 : args._chunk_time) * 1000000ULL;
@@ -506,55 +505,6 @@ class Recording {
         return &_buf[lock_index];
     }
 
-    bool parseAgentProperties() {
-        JNIEnv* env = VM::jni();
-        jclass vm_support = env->FindClass("jdk/internal/vm/VMSupport");
-        if (vm_support == NULL) {
-            env->ExceptionClear();
-            vm_support = env->FindClass("sun/misc/VMSupport");
-        }
-        if (vm_support != NULL) {
-            jmethodID get_agent_props = env->GetStaticMethodID(vm_support, "getAgentProperties", "()Ljava/util/Properties;");
-            jmethodID to_string = env->GetMethodID(env->FindClass("java/lang/Object"), "toString", "()Ljava/lang/String;");
-            if (get_agent_props != NULL && to_string != NULL) {
-                jobject props = env->CallStaticObjectMethod(vm_support, get_agent_props);
-                if (props != NULL && !env->ExceptionCheck()) {
-                    jstring str = (jstring)env->CallObjectMethod(props, to_string);
-                    if (str != NULL && !env->ExceptionCheck()) {
-                        _agent_properties = (char*)env->GetStringUTFChars(str, NULL);
-                    }
-                }
-            }
-        }
-        env->ExceptionClear();
-
-        if (_agent_properties == NULL) {
-            return false;
-        }
-
-        char* p = _agent_properties + 1;
-        p[strlen(p) - 1] = 0;
-
-        while (*p) {
-            if (strncmp(p, "sun.jvm.args=", 13) == 0) {
-                _jvm_args = p + 13;
-            } else if (strncmp(p, "sun.jvm.flags=", 14) == 0) {
-                _jvm_flags = p + 14;
-            } else if (strncmp(p, "sun.java.command=", 17) == 0) {
-                _java_command = p + 17;
-            }
-
-            if ((p = strstr(p, ", ")) == NULL) {
-                break;
-            }
-
-            *p = 0;
-            p += 2;
-        }
-
-        return true;
-    }
-
     static const char* getFeaturesString(char* str, size_t size, StackWalkFeatures f) {
         int chars = snprintf(str, size, "%s%s%s%s%s%s%s",
             f.stats         ? ",stats"    : "",
@@ -662,6 +612,7 @@ class Recording {
         writeIntSetting(buf, T_ACTIVE_RECORDING, "chunksize", args._chunk_size);
         writeIntSetting(buf, T_ACTIVE_RECORDING, "chunktime", args._chunk_time);
         writeIntSetting(buf, T_ACTIVE_RECORDING, "memlimit", args._mem_limit);
+        writeBoolSetting(buf, T_ACTIVE_RECORDING, "sanitize", args._sanitize);
 
         for (int i = 0; i < EC_CATEGORIES; i++) {
             if (args._rate_limit[i] >= 0) {
@@ -767,8 +718,15 @@ class Recording {
         buf->putVar32(start, buf->offset() - start);
     }
 
+    void appendArgument(std::string& str, const char* arg, size_t len) {
+        if (len > 0) {
+            if (!str.empty()) str += ' ';
+            str.append(arg, len);
+        }
+    }
+
     void writeJvmInfo(Buffer* buf) {
-        if (_agent_properties == NULL && !(VM::loaded() && parseAgentProperties())) {
+        if (!VM::loaded()) {
             return;
         }
 
@@ -779,15 +737,41 @@ class Recording {
         jvmti->GetSystemProperty("java.vm.name", &jvm_name);
         jvmti->GetSystemProperty("java.vm.version", &jvm_version);
 
+        std::string jvm_args;
+        std::string jvm_flags;
+        const char* java_command = JVMArguments::javaCommand();
+
+        char** args = JVMArguments::args();
+        if (args != nullptr) {
+            for (int i = 0, count = JVMArguments::argCount(); i < count; i++) {
+                if (args[i] != nullptr) {
+                    appendArgument(jvm_args, args[i], _sanitize ? Sanitizer::jvmArg(args[i]) : strlen(args[i]));
+                }
+            }
+        }
+
+        char** flags = JVMArguments::flags();
+        if (flags != nullptr) {
+            for (int i = 0, count = JVMArguments::flagCount(); i < count; i++) {
+                if (flags[i] != nullptr) {
+                    appendArgument(jvm_flags, flags[i], _sanitize ? Sanitizer::jvmFlag(flags[i]) : strlen(flags[i]));
+                }
+            }
+        }
+
         flushIfNeeded(buf, RECORDING_BUFFER_LIMIT - 5 * MAX_STRING_LENGTH);
         int start = buf->skip(5);
         buf->put8(T_JVM_INFORMATION);
         buf->putVar64(_start_ticks);
         buf->putUtf8(jvm_name);
         buf->putUtf8(jvm_version);
-        buf->putUtf8(_jvm_args);
-        buf->putUtf8(_jvm_flags);
-        buf->putUtf8(_java_command);
+        buf->putUtf8(jvm_args.c_str());
+        buf->putUtf8(jvm_flags.c_str());
+        if (java_command == nullptr || !_sanitize) {
+            buf->putUtf8(java_command);
+        } else {
+            buf->putUtf8(java_command, Sanitizer::javaCommand(java_command));
+        }
         buf->putVar64(OS::processStartTime());
         buf->putVar32(OS::processId());
         buf->putVar32(start, buf->offset() - start);
@@ -807,15 +791,17 @@ class Recording {
         for (int i = 0; i < count; i++) {
             char* key = keys[i];
             char* value = NULL;
-            if (jvmti->GetSystemProperty(key, &value) == 0) {
-                flushIfNeeded(buf, RECORDING_BUFFER_LIMIT - 2 * MAX_STRING_LENGTH);
-                int start = buf->skip(5);
-                buf->put8(T_INITIAL_SYSTEM_PROPERTY);
-                buf->putVar64(_start_ticks);
-                buf->putUtf8(key);
-                buf->putUtf8(value);
-                buf->putVar32(start, buf->offset() - start);
-                jvmti->Deallocate((unsigned char*)value);
+            if (!_sanitize || Sanitizer::isSafeProperty(key)) {
+                if (jvmti->GetSystemProperty(key, &value) == 0) {
+                    flushIfNeeded(buf, RECORDING_BUFFER_LIMIT - 2 * MAX_STRING_LENGTH);
+                    int start = buf->skip(5);
+                    buf->put8(T_INITIAL_SYSTEM_PROPERTY);
+                    buf->putVar64(_start_ticks);
+                    buf->putUtf8(key);
+                    buf->putUtf8(value);
+                    buf->putVar32(start, buf->offset() - start);
+                    jvmti->Deallocate((unsigned char*)value);
+                }
             }
             jvmti->Deallocate((unsigned char*)key);
         }
@@ -933,7 +919,7 @@ class Recording {
         MutexLocker ml(profiler->_thread_names_lock);
         std::map<int, std::string>& thread_names = profiler->_thread_names;
         std::map<int, jlong>& thread_ids = profiler->_thread_ids;
-        char name_buf[32];
+        char name_buf[256];
 
         writePoolHeader(buf, T_THREAD, threads.size());
         for (int i = 0; i < threads.size(); i++) {
@@ -943,6 +929,9 @@ class Recording {
             if (it != thread_names.end()) {
                 thread_name = it->second.c_str();
                 thread_id = thread_ids[threads[i]];
+                if (_sanitize && (thread_id != 0 || !VMStructs::hasNativeThreadId())) {
+                    thread_name = Sanitizer::threadName(thread_name, name_buf, sizeof(name_buf));
+                }
             } else {
                 snprintf(name_buf, sizeof(name_buf), "[tid=%d]", threads[i]);
                 thread_name = name_buf;
@@ -1175,7 +1164,7 @@ class Recording {
         buf->putVar32(info->pid);
         buf->putVar32(info->ppid);
         buf->putByteString(info->name);
-        buf->putByteString(info->cmdline);
+        buf->putByteString(_sanitize ? "" : info->cmdline);
 
         buf->putVar32(info->uid);
         buf->put8(info->state);
@@ -1310,10 +1299,6 @@ class Recording {
     }
 };
 
-char* Recording::_agent_properties = NULL;
-char* Recording::_jvm_args = NULL;
-char* Recording::_jvm_flags = NULL;
-char* Recording::_java_command = NULL;
 u64 Recording::_base_id = 0;
 
 

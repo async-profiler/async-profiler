@@ -83,6 +83,11 @@ int VMStructs::_flag_origin_offset = -1;
 const char* VMStructs::_flags_addr = NULL;
 int VMStructs::_flag_count = 0;
 int VMStructs::_flag_size = 0;
+char*** VMStructs::_jvm_args_array_addr = NULL;
+int* VMStructs::_jvm_args_count_addr = NULL;
+char*** VMStructs::_jvm_flags_array_addr = NULL;
+int* VMStructs::_jvm_flags_count_addr = NULL;
+char** VMStructs::_java_command_addr = NULL;
 char* VMStructs::_code_heap[4] = {};
 const void* VMStructs::_code_heap_low = NO_MIN_ADDRESS;
 const void* VMStructs::_code_heap_high = NO_MAX_ADDRESS;
@@ -368,6 +373,18 @@ void VMStructs::initOffsets() {
                     _flags_addr = **(char***)(entry + address_offset);
                 } else if (strcmp(field, "numFlags") == 0) {
                     _flag_count = **(int**)(entry + address_offset);
+                }
+            } else if (strcmp(type, "Arguments") == 0) {
+                if (strcmp(field, "_jvm_args_array") == 0) {
+                    _jvm_args_array_addr = *(char****)(entry + address_offset);
+                } else if (strcmp(field, "_num_jvm_args") == 0) {
+                    _jvm_args_count_addr = *(int**)(entry + address_offset);
+                } else if (strcmp(field, "_jvm_flags_array") == 0) {
+                    _jvm_flags_array_addr = *(char****)(entry + address_offset);
+                } else if (strcmp(field, "_num_jvm_flags") == 0) {
+                    _jvm_flags_count_addr = *(int**)(entry + address_offset);
+                } else if (strcmp(field, "_java_command") == 0) {
+                    _java_command_addr = *(char***)(entry + address_offset);
                 }
             } else if (strcmp(type, "PcDesc") == 0) {
                 // TODO

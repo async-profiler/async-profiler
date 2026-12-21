@@ -109,6 +109,11 @@ class VMStructs {
     static const char* _flags_addr;
     static int _flag_count;
     static int _flag_size;
+    static char*** _jvm_args_array_addr;
+    static int* _jvm_args_count_addr;
+    static char*** _jvm_flags_array_addr;
+    static int* _jvm_flags_count_addr;
+    static char** _java_command_addr;
     static char* _code_heap[4];
     static const void* _code_heap_low;
     static const void* _code_heap_high;
@@ -644,6 +649,29 @@ class JVMFlag : VMStructs {
 
     void set(char value) {
         *addr() = value;
+    }
+};
+
+class JVMArguments : VMStructs {
+  public:
+    static char** args() {
+        return _jvm_args_array_addr ? *_jvm_args_array_addr : NULL;
+    }
+
+    static int argCount() {
+        return _jvm_args_count_addr ? *_jvm_args_count_addr : 0;
+    }
+
+    static char** flags() {
+        return _jvm_flags_array_addr ? *_jvm_flags_array_addr : NULL;
+    }
+
+    static int flagCount() {
+        return _jvm_flags_count_addr ? *_jvm_flags_count_addr : 0;
+    }
+
+    static const char* javaCommand() {
+        return _java_command_addr ? *_java_command_addr : NULL;
     }
 };
 
