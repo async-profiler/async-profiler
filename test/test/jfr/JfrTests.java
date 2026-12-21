@@ -365,7 +365,7 @@ public class JfrTests {
         return vmSpecificationVersion.startsWith("1.") || Integer.parseInt(vmSpecificationVersion.split("\\.")[0]) < 11;
     }
 
-    @Test(mainClass = SensitiveData.class, args = "alice s3cret", jvmArgs =
+    @Test(mainClass = SensitiveData.class, args = "alice s3cret", jvmVer = {9, Integer.MAX_VALUE}, jvmArgs =
             "-Xmx256m -Xshare:auto -XX:+UseSerialGC -XX:MaxJavaStackTraceDepth=512 " +
             "-XX:ErrorFile=alice.log -XX:Flags=test/test/jfr/jvmflags.txt " +
             "--add-opens=java.base/java.lang=ALL-UNNAMED -Dtest.switch=true -Dtest.count=42")
@@ -401,7 +401,8 @@ public class JfrTests {
         assert threadNames.contains("main") : threadNames;
         assert threadNames.contains("pool-1-thread-2") : threadNames;
         assert threadNames.contains("request*") : threadNames;
-        assert threadNames.stream().noneMatch(name -> name.contains("alice") || name.contains("42")) : threadNames;
+        assert threadNames.stream().filter(Objects::nonNull)
+                .noneMatch(name -> name.contains("alice") || name.contains("42")) : threadNames;
 
         // Only the properties defined by the JVM are recorded
         assert !properties.get("java.vm.name").isEmpty() : properties;
