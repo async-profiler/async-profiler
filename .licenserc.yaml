@@ -16,6 +16,7 @@ header:
       - 'src/res'
       - '**/META-INF/**'
       - 'test/**/*.collapsed'
+      - 'test/**/*.txt'
     license:
       content: |
         Copyright The async-profiler authors

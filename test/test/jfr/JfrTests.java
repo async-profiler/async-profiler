@@ -364,4 +364,59 @@ public class JfrTests {
         }
         return vmSpecificationVersion.startsWith("1.") || Integer.parseInt(vmSpecificationVersion.split("\\.")[0]) < 11;
     }
+
+    @Test(mainClass = SensitiveData.class, args = "alice s3cret", jvmVer = {9, Integer.MAX_VALUE}, jvmArgs =
+            "-Xmx256m -Xshare:auto -XX:+UseSerialGC -XX:MaxJavaStackTraceDepth=512 " +
+            "-XX:ErrorFile=alice.log -XX:Flags=test/test/jfr/jvmflags.txt " +
+            "--add-opens=java.base/java.lang=ALL-UNNAMED -Dtest.switch=true -Dtest.count=42")
+    public void sanitize(TestProcess p) throws Exception {
+        p.profile("-d 2 -e cpu --sanitize -f %f.jfr");
+
+        Set<String> threadNames = new HashSet<>();
+        Map<String, String> properties = new HashMap<>();
+        String jvmArguments = null;
+        String jvmFlags = null;
+        String javaArguments = null;
+
+        try (RecordingFile recordingFile = new RecordingFile(p.getFile("%f").toPath())) {
+            while (recordingFile.hasMoreEvents()) {
+                RecordedEvent event = recordingFile.readEvent();
+                switch (event.getEventType().getName()) {
+                    case "jdk.ExecutionSample":
+                        threadNames.add(event.getThread("sampledThread").getJavaName());
+                        break;
+                    case "jdk.InitialSystemProperty":
+                        properties.put(event.getString("key"), event.getString("value"));
+                        break;
+                    case "jdk.JVMInformation":
+                        jvmArguments = event.getString("jvmArguments");
+                        jvmFlags = event.getString("jvmFlags");
+                        javaArguments = event.getString("javaArguments");
+                        break;
+                }
+            }
+        }
+
+        // Known names are kept; others are cut at the first non-letter
+        assert threadNames.contains("main") : threadNames;
+        assert threadNames.contains("pool-1-thread-2") : threadNames;
+        assert threadNames.contains("request*") : threadNames;
+        assert threadNames.stream().filter(Objects::nonNull)
+                .noneMatch(name -> name.contains("alice") || name.contains("42")) : threadNames;
+
+        // Only the properties defined by the JVM are recorded
+        assert !properties.get("java.vm.name").isEmpty() : properties;
+        assert properties.keySet().stream().noneMatch(key -> key.startsWith("test.")) : properties;
+        assert !properties.containsKey("java.class.path") : properties;
+        assert !properties.containsKey("java.home") : properties;
+
+        // -D options and everything unknown is dropped; non-numeric values of -XX flags are removed
+        assert jvmArguments.equals("-Xmx256m -XX:+UseSerialGC -XX:MaxJavaStackTraceDepth=512 -XX:ErrorFile -XX:Flags " +
+                "--add-opens=java.base/java.lang=ALL-UNNAMED") : jvmArguments;
+
+        // Flags from the settings file
+        assert jvmFlags.equals("+PrintCommandLineFlags MaxInlineLevel=12 OnError") : jvmFlags;
+
+        assert SensitiveData.class.getName().equals(javaArguments) : javaArguments;
+    }
 }

@@ -98,6 +98,7 @@ static const char USAGE_STRING[] =
     "  --ratelimit limits  limit the number of JFR events emitted per second\n"
     "  --jfropts opts      JFR recording options: mem\n"
     "  --jfrsync config    synchronize profiler with JFR recording\n"
+    "  --sanitize          remove potentially sensitive data from JFR output\n"
     "  --libpath path      full path to libasyncProfiler.so in the container\n"
     "  --fdtransfer        run separate fdtransfer process to serve perf requests\n"
     "                      from the non-privileged target\n"
@@ -515,7 +516,7 @@ int main(int argc, const char** argv) {
             params << "," << (arg.str() + 2) << "=" << args.next();
 
         } else if (arg == "--all" || arg == "--live" || arg == "--nobatch" || arg == "--nofree" || arg == "--nostop" ||
-                   arg == "--record-cpu" || arg == "--sched" || arg == "--tlab" || arg == "--ttsp") {
+                   arg == "--record-cpu" || arg == "--sanitize" || arg == "--sched" || arg == "--tlab" || arg == "--ttsp") {
             params << "," << (arg.str() + 2);
 
         } else if (arg == "--all-user") {

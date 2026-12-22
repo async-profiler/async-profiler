@@ -401,6 +401,9 @@ Error Arguments::parse(const char* args) {
             CASE("nostop")
                 _nostop = true;
 
+            CASE("sanitize")
+                _sanitize = true;
+
             CASE("ttsp")
                 if (_begin != NULL || _end != NULL) {
                     msg = "begin and end must both be empty when ttsp is set";

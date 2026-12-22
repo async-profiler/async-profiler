@@ -198,6 +198,7 @@ class Arguments {
     bool _nofree;
     bool _nobatch;
     bool _nostop;
+    bool _sanitize;
     bool _alluser;
     bool _fdtransfer;
     const char* _fdtransfer_path;
@@ -264,6 +265,7 @@ class Arguments {
         _nofree(false),
         _nobatch(false),
         _nostop(false),
+        _sanitize(false),
         _alluser(false),
         _fdtransfer(false),
         _fdtransfer_path(NULL),
