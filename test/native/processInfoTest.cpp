@@ -4,6 +4,9 @@
  */
 
 #include <unistd.h>
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
 
 #include "os.h"
 #include "testRunner.hpp"
@@ -60,9 +63,23 @@ TEST_CASE(GetProcessIds_respects_max_limit) {
 }
 
 TEST_CASE(GetBasicProcessInfo_self_process) {
+    // Fault in enough anonymous pages to exceed the kernel per-CPU RSS batch
+    // threshold on high-core-count hosts so /proc/<pid>/stat reports vm_rss > 0.
+    long ncpus = sysconf(_SC_NPROCESSORS_ONLN);
+    size_t pages = (ncpus > 0 ? (size_t)ncpus * 4 : 256) + 256;
+    size_t touch_size = pages * OS::page_size;
+    void* buf = mmap(NULL, touch_size, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    ASSERT_NE(buf, MAP_FAILED);
+    volatile unsigned char* p = (volatile unsigned char*)buf;
+    for (size_t off = 0; off < touch_size; off += OS::page_size) {
+        p[off] = 1;
+    }
+
     ProcessInfo info;
     int self_pid = getpid();
     bool result = OS::getBasicProcessInfo(self_pid, &info);
+    munmap(buf, touch_size);
 
     ASSERT_EQ(result, true);
     ASSERT_EQ(info.pid, self_pid);
