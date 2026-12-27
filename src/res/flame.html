@@ -110,9 +110,10 @@
 	'use strict';
 	let root, px, pattern;
 	let level0 = 0, left0 = 0, width0 = 0, d = 0;
-	let nav = [], navIndex, matchval;
+	let nav = [], navIndex, matchval, flameSearch;
 	let inverted = /*inverted:*/false;
-	let treeview = /*treeview:*/false;
+	const startInTree = /*treeview:*/false;
+	let treeview = false;
 	const U = undefined;
 	const units = '/*units:*/';
 	const maxdiff = /*maxdiff:*/-1;
@@ -128,10 +129,12 @@
 	const tree = document.getElementById('tree');
 
 	const canvasWidth = canvas.offsetWidth;
-	const canvasHeight = canvas.offsetHeight;
+	// Clip deep stacks to whole rows without reducing the image scale.
+	const scale = Math.min(devicePixelRatio || 1, 32767 / Math.max(canvasWidth, 16));
+	const visibleLevels = Math.floor(Math.min(canvas.offsetHeight, 32767 / scale) / 16);
+	const canvasHeight = visibleLevels * 16;
 	canvas.style.width = canvasWidth + 'px';
-	// Respect the generators' canvas limit in backing pixels, too.
-	const scale = Math.min(devicePixelRatio || 1, 32767 / Math.max(canvasWidth, canvasHeight));
+	canvas.style.height = canvasHeight + 'px';
 	canvas.width = canvasWidth * scale;
 	canvas.height = canvasHeight * scale;
 	c.scale(scale, scale);
@@ -233,15 +236,26 @@
 		}
 
 		pattern = r ? RegExp(r) : undefined;
-		const matched = render(root, nav = []);
-		navIndex = -1;
-		document.getElementById('matchval').textContent = matchval = pct(matched, root.width) + '%';
+		flameSearch = undefined;
+		findMatches();
 		document.getElementById('match').style.display = r ? 'inline-block' : 'none';
 
 		const rows = tree.getElementsByTagName('li');
 		for (let i = 0; i < rows.length; i++) {
 			rows[i].firstChild.lastChild.className = pattern && rows[i].f.title.match(pattern) ? 'm' : '';
 		}
+	}
+
+	function findMatches() {
+		const matched = render(root, nav = []);
+		navIndex = -1;
+		matchval = pct(matched, root.width) + '%';
+		showMatch();
+	}
+
+	function showMatch() {
+		document.getElementById('matchval').textContent = matchval +
+			(navIndex < 0 ? '' : ' (' + (navIndex + 1) + ' of ' + nav.length + ')');
 	}
 
 	function render(newRoot, nav) {
@@ -296,7 +310,8 @@
 			}
 		}
 
-		for (let h = 0; h < levels.length; h++) {
+		const depth = treeview ? levels.length : visibleLevels;
+		for (let h = 0; h < depth; h++) {
 			const y = inverted ? h * 16 : canvasHeight - (h + 1) * 16;
 			const frames = levels[h];
 			for (let i = 0; i < frames.length; i++) {
@@ -406,8 +421,9 @@
 	}
 
 	canvas.onmousemove = function() {
-		const h = Math.floor((inverted ? event.offsetY : (canvasHeight - event.offsetY)) / 16);
-		if (h >= 0 && h < levels.length) {
+		const row = Math.floor(event.offsetY / 16);
+		const h = inverted ? row : visibleLevels - 1 - row;
+		if (h >= 0 && h < visibleLevels) {
 			const f = findFrame(levels[h], event.offsetX / px + root.left);
 			if (f) {
 				if (f !== root) getSelection().removeAllRanges();
@@ -455,6 +471,19 @@
 	document.getElementById('treeview').onclick = function() {
 		treeview = !treeview;
 		if (treeview) buildTree();
+		if (pattern && visibleLevels < levels.length) {
+			// The tree includes clipped frames, but starts at the current zoom.
+			if (treeview) {
+				flameSearch = {nav, navIndex, matchval};
+				findMatches();
+			} else if (flameSearch) {
+				({nav, navIndex, matchval} = flameSearch);
+				flameSearch = undefined;
+				showMatch();
+			} else {
+				findMatches();
+			}
+		}
 		canvas.style.display = treeview ? 'none' : '';
 		tree.style.display = treeview ? 'block' : 'none';
 	}
@@ -502,7 +531,7 @@
 				window.scroll(0, inverted ? root.level * 16 : canvasHeight - (root.level + 1) * 16);
 				canvas.onmousemove();
 			}
-			document.getElementById('matchval').textContent = matchval + ' (' + (navIndex + 1) + ' of ' + nav.length + ')';
+			showMatch();
 			return false;
 		} else if (event.key === 'i') {
 			canvas.onmouseout();
@@ -531,5 +560,5 @@ unpack(cpool);
 
 /*frames:*/
 search(/*highlight:*/);
-if (treeview) { treeview = false; document.getElementById('treeview').onclick(); }
+if (startInTree) document.getElementById('treeview').onclick();
 </script></body></html>
