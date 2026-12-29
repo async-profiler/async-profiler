@@ -302,7 +302,7 @@ and efficiently. Continuous profiling helps users to understand performance
 differences between versions of the same application. Recent outputs can
 be compared with continuous profiling output history to find differences
 and optimize the changes introduced in case of performance degradations.
-aysnc-profiler provides the ability to continously profile an application with
+async-profiler provides the ability to continuously profile an application with
 the `loop` option. Make sure the filename includes a timestamp pattern, or the
 output will be overwritten on each iteration.
 
