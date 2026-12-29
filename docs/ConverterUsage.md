@@ -138,7 +138,7 @@ jfrconv --cpu foo.jfr foo.html -r --title "Custom Title"
 
 To find performance regressions, it may be useful to compare current profile
 to a previous one that serves as a baseline. Differential Flame Graph
-visualizes such a comparsion with a special color scheme:
+visualizes such a comparison with a special color scheme:
 
 - Red color denotes frames with more samples comparing to the baseline (i.e. regression);
 - Blue is for frames with less samples;
@@ -156,7 +156,7 @@ To see such frames, create another differential Flame Graph,
 swapping the base and the current input file.
 
 To create differential Flame Graph, run `jfrconv --diff` with two input files:
-basline profile and new profile. Both files can be in JFR, HTML, or collapsed format.
+baseline profile and new profile. Both files can be in JFR, HTML, or collapsed format.
 Other converter options work as usual.
 
 ```
