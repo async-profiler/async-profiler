@@ -166,11 +166,20 @@ int OS::processId() {
 }
 
 int OS::threadId() {
+#ifdef __aarch64__
+    // Read the thread port from thread-specific data to avoid system calls on every sample.
+    // Slot 3 is __TSD_MACH_THREAD_SELF in XNU sources, see libsyscall/os/tsd.h.
+    // Lower 3 bits are masked, since older XNU versions keep the CPU number there.
+    u64 tsd;
+    asm volatile("mrs %0, tpidrro_el0" : "=r" (tsd));
+    return *(int*)((tsd & ~7ULL) + 3 * sizeof(void*));
+#else
     // Used to be pthread_mach_thread_np(pthread_self()),
     // but pthread_mach_thread_np is not async signal safe
     mach_port_t port = mach_thread_self();
     mach_port_deallocate(mach_task_self(), port);
     return (int)port;
+#endif
 }
 
 const char* OS::schedPolicy(int thread_id) {
